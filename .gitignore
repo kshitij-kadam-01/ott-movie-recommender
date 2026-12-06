@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.env
+# model files are big and rebuilt by scripts/build_artifacts.py
+service/artifacts/
+web/data.json
+web/data.bin
+*.zip
+data/
+ml-25m/

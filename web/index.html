@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OTT Movie Recommender</title>
+<style>
+  :root { --bg:#0f0f10; --panel:#18181b; --line:#2a2a2f; --text:#ececf0; --muted:#a0a0aa; --dim:#75757f; --red:#E50914; --chip:#26262b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { padding:22px 24px 8px; }
+  h1 { margin:0; font-size:26px; letter-spacing:.2px; } h1 span { color:var(--red); }
+  .sub { color:var(--muted); margin-top:4px; max-width:900px; }
+  nav { display:flex; gap:4px; padding:10px 24px 0; border-bottom:1px solid var(--line); }
+  nav button { background:none; border:0; color:var(--muted); padding:10px 14px; font:inherit; cursor:pointer; border-bottom:2px solid transparent; }
+  nav button.on { color:var(--text); border-color:var(--red); }
+  main { padding:18px 24px 40px; }
+  .wrap { display:grid; grid-template-columns:300px 1fr; gap:22px; align-items:start; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; position:sticky; top:12px; }
+  label { display:block; color:var(--muted); font-size:13px; margin:12px 0 6px; } label:first-child { margin-top:0; }
+  input[type=text], select { width:100%; background:#0f0f12; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px 10px; font:inherit; }
+  input[type=range] { width:100%; accent-color:var(--red); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { background:var(--chip); border:1px solid var(--line); border-radius:999px; padding:4px 6px 4px 10px; font-size:13px; display:flex; align-items:center; gap:6px; }
+  .chip button { background:none; border:0; color:var(--muted); cursor:pointer; font-size:15px; line-height:1; padding:0 2px; }
+  .info { margin-top:14px; font-size:13.5px; color:var(--muted); } .info b { color:var(--text); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:14px; }
+  .card { position:relative; background:#1c1c20; border-radius:10px; overflow:hidden; }
+  .card img, .ph { width:100%; aspect-ratio:2/3; object-fit:cover; display:block; }
+  .ph { display:flex; align-items:center; justify-content:center; text-align:center; padding:10px; background:linear-gradient(160deg,#3a3a3f,#141416); color:#ddd; font-size:14px; }
+  .badge { position:absolute; top:8px; right:8px; background:var(--red); color:#fff; font-weight:700; padding:4px 9px; border-radius:8px; font-size:15px; box-shadow:0 2px 6px #0009; }
+  .meta { padding:7px 9px 10px; font-size:12.5px; line-height:1.35; }
+  .meta b { color:#fff; } .peers { color:#c4c4cc; } .because { color:var(--dim); }
+  .md { max-width:960px; } .md table { border-collapse:collapse; margin:10px 0 18px; font-size:14px; }
+  .md th, .md td { border:1px solid var(--line); padding:6px 10px; text-align:left; vertical-align:top; } .md th { background:var(--panel); }
+  .md h3 { margin-top:26px; } .md a { color:#ff6b72; }
+  .hidden { display:none; }
+  @media (max-width:760px) { header, nav, main { padding-left:16px; padding-right:16px; } .wrap { grid-template-columns:1fr; } .panel { position:static; }
+    .grid { grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:10px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎬 OTT Movie <span>Recommender</span></h1>
+  <div class="sub">Pick a few movies you like. You get recommendations with a <b>love-score badge</b>, the <b>taste groups</b> you belong to, and <b>time-of-day / festival</b> context. Runs entirely in your browser.</div>
+</header>
+<nav><button data-tab="rec" class="on">Recommend</button><button data-tab="res">Results</button><button data-tab="how">How it works</button></nav>
+<main>
+  <section id="rec">
+    <div class="wrap">
+      <div class="panel">
+        <label for="search">Movies you like (type, then pick)</label>
+        <input id="search" type="text" list="titles" placeholder="Loading movies…" autocomplete="off">
+        <datalist id="titles"></datalist>
+        <div class="chips" id="chips"></div>
+        <label for="hour">Time of day: <b id="hourv">21:00</b></label>
+        <input id="hour" type="range" min="0" max="23" value="21">
+        <label for="fest">Festival / season</label>
+        <select id="fest"></select>
+        <div class="info" id="info"></div>
+      </div>
+      <div class="grid" id="grid"></div>
+    </div>
+  </section>
+  <section id="res" class="md hidden"></section>
+  <section id="how" class="md hidden"></section>
+</main>
+<script>
+const POSTER = "https://image.tmdb.org/t/p/w342";
+const FESTIVALS = {
+  "None": {}, "Diwali": {Comedy:.4, Children:.3, Musical:.4, Romance:.2},
+  "Christmas": {Children:.5, Animation:.5, Comedy:.3}, "Halloween": {Horror:.8, Thriller:.3, Mystery:.3},
+  "Valentine's Day": {Romance:.8, Comedy:.2}, "Independence Day": {War:.5, Drama:.2}
+};
+function timeBoost(h) {
+  if ([7,8,12,13,19,20].includes(h)) return [{Comedy:.3, Animation:.2}, "meal time: light, easy watching"];
+  if (h >= 22 || h <= 3) return [{Horror:.5, Thriller:.4}, "late night: horror and thrillers"];
+  if (h >= 6 && h <= 11) return [{Documentary:.3, Comedy:.2}, "morning: documentaries and comedy"];
+  return [{}, "no time-of-day boost"];
+}
+const $ = id => document.getElementById(id);
+const esc = s => { const d = document.createElement("div"); d.textContent = String(s); return d.innerHTML.split('"').join("&#34;"); };
+let D, N, IG, IGn, NBI, NBW, WS, T2I = {}, picks = [];
+
+function groupProba(T) {
+  const g = D.groups, G = T.length;
+  const z0 = T.map((t, j) => (Math.sqrt(t) - g.sc_mean[j]) / g.sc_scale[j]);
+  const Z = g.pca_comp.map(row => row.reduce((s, c, j) => s + c * (z0[j] - g.pca_mean[j]), 0));
+  const lp = g.w.map((wk, k) => {
+    const L = g.prec_chol[k], d = Z.length; let q = 0, ld = 0;
+    for (let b = 0; b < d; b++) { let y = 0; for (let a = 0; a < d; a++) y += (Z[a] - g.mu[k][a]) * L[a][b]; q += y * y; ld += Math.log(L[b][b]); }
+    return Math.log(wk) - .5 * q + ld;
+  });
+  const m = Math.max(...lp), e = lp.map(v => Math.exp(v - m)), s = e.reduce((a, b) => a + b, 0);
+  return e.map(v => v / s);
+}
+
+function recommend() {
+  const hour = +$("hour").value, fest = $("fest").value; $("hourv").textContent = String(hour).padStart(2, "0") + ":00";
+  if (!picks.length) { $("grid").innerHTML = "<p style='color:#a0a0aa'>Pick at least one movie you like.</p>"; $("info").innerHTML = ""; return; }
+  const s = new Float32Array(N), contrib = new Int32Array(N).fill(-1), best = new Float32Array(N).fill(-Infinity);
+  for (const p of picks) {
+    const K = D.top_k, o = p * K;
+    for (let k = 0; k < K; k++) { const i = NBI[o + k], w = NBW[o + k] * WS; s[i] += w; if (w > best[i]) { best[i] = w; contrib[i] = p; } }
+  }
+  let mean = 0; for (const v of s) mean += v; mean /= N;
+  let sd = 0; for (const v of s) sd += (v - mean) ** 2; sd = Math.sqrt(sd / N) + 1e-9;
+  const [tb, whyT] = timeBoost(hour), fb = FESTIVALS[fest] || {};
+  const boost = D.genres.map(g => (tb[g] || 0) + (fb[g] || 0));
+  const z = new Float32Array(N);
+  for (let i = 0; i < N; i++) { let b = 0; for (let j = 0; j < boost.length; j++) b += IG[i][j] * boost[j]; z[i] = (s[i] - mean) / sd + b + 1e-4 * Math.log1p(D.movies[i][4]); }
+  for (const p of picks) z[p] = -Infinity;
+  const top = Array.from(z.keys()).sort((a, b) => z[b] - z[a]).slice(0, 12);
+  const T = D.genres.map((_, j) => picks.reduce((a, p) => a + IGn[p][j], 0) + 1e-3); const tot = T.reduce((a, b) => a + b, 0);
+  const P = groupProba(T.map(t => t / tot)); const kb = P.indexOf(Math.max(...P)); const gr = D.groups.g_rate;
+  $("grid").innerHTML = top.map(i => {
+    const m = D.movies[i], love = Math.round(100 * P.reduce((a, pk, k) => a + pk * gr[k][i], 0));
+    const img = m[3] ? `<img src="${POSTER}${m[3]}" alt="" loading="lazy" onerror="this.outerHTML='<div class=ph></div>'">` : `<div class="ph">${esc(m[0])}</div>`;
+    const bc = contrib[i] >= 0 ? contrib[i] : picks[0];
+    return `<div class="card">${img}<div class="badge" title="Chance you'll rate it 4★+, from people in your taste groups">${love}%</div>
+      <div class="meta"><b>${esc(m[0])}</b><br><span class="peers">${Math.round(10 * gr[kb][i])} in 10 '${esc(D.group_names[kb])}' loved it</span><br>
+      <span class="because">because you liked ${esc(D.movies[bc][0])}</span></div></div>`;
+  }).join("");
+  const groups = D.group_names.map((n, k) => [n, P[k]]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const ctx = [whyT].concat(Object.keys(fb).length ? [`${fest}: boosts ${Object.keys(fb).join(", ")}`] : []);
+  $("info").innerHTML = `<b>Your taste groups:</b> ${groups.map(([n, p]) => `${esc(n)} ${Math.round(100 * p)}%`).join(" · ")}<br>
+    <b>Context:</b> ${esc(ctx.join(" · "))}<br><i>Badge = chance you'll rate it 4★ or more, estimated from people in your taste groups.</i>`;
+}
+
+function renderChips() {
+  $("chips").innerHTML = picks.map(p => `<span class="chip">${esc(D.movies[p][0])}<button data-p="${p}" aria-label="remove">×</button></span>`).join("");
+  recommend();
+}
+
+Promise.all([fetch("data.json").then(r => r.json()), fetch("data.bin").then(r => r.arrayBuffer())]).then(([d, buf]) => {
+  D = d; N = D.movies.length; WS = D.w_scale / 32767;
+  NBI = new Uint16Array(buf, 0, N * D.top_k); NBW = new Int16Array(buf, N * D.top_k * 2, N * D.top_k);
+  IG = D.movies.map(m => D.genres.map(g => m[2].split("|").includes(g) ? 1 : 0));
+  IGn = IG.map(r => { const s = r.reduce((a, b) => a + b, 0) || 1; return r.map(v => v / s); });
+  D.movies.forEach((m, i) => T2I[m[0]] = i);
+  const order = Array.from(D.movies.keys()).sort((a, b) => D.movies[b][4] - D.movies[a][4]);
+  $("titles").innerHTML = order.map(i => `<option value="${esc(D.movies[i][0])}">`).join("");
+  $("search").placeholder = `Search ${N.toLocaleString()} movies…`;
+  $("fest").innerHTML = Object.keys(FESTIVALS).map(f => `<option>${esc(f)}</option>`).join("");
+  $("res").innerHTML = D.results_html; $("how").innerHTML = D.about_html;
+  picks = order.slice(0, 5); renderChips();
+}).catch(e => { $("grid").innerHTML = "<p>Could not load the data files: " + esc(e) + "</p>"; });
+
+$("search").addEventListener("change", e => {
+  const i = T2I[e.target.value];
+  if (i !== undefined && !picks.includes(i)) { picks.push(i); renderChips(); }
+  e.target.value = "";
+});
+$("chips").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { picks = picks.filter(p => p !== +b.dataset.p); renderChips(); } });
+$("hour").addEventListener("input", recommend); $("fest").addEventListener("change", recommend);
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  ["rec", "res", "how"].forEach(t => $(t).classList.toggle("hidden", t !== b.dataset.tab));
+}));
+</script>
+</body>
+</html>
